@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Everything an administrator does to Hakim on this server.
+#
+#   ./hakim up                start or update everything
+#   ./hakim status            what is running, healthy, and how much it uses
+#   ./hakim logs [service]    follow the logs (web, api, api-dev, db, embedder, tunnel)
+#   ./hakim update            pull new images and restart what changed (cron runs this)
+#   ./hakim rollback <tag>    pin production to a release, e.g. v0.3.1 ("main" to unpin)
+#   ./hakim backup            dump every database to ./backups (cron runs this nightly)
+#   ./hakim restore <db> <f>  load a dump into clinical, clinical_dev or hakim_web
+#   ./hakim down              stop Hakim; data is kept
+#
+# It only ever acts on the "hakim" Compose project, so nothing else on this
+# server is touched.
+
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
+
+# Registry credentials live here, not in root's Docker config.
+if [ -z "${DOCKER_CONFIG:-}" ] && DOCKER_CONFIG="$PWD/.docker" docker compose version >/dev/null 2>&1; then
+  export DOCKER_CONFIG="$PWD/.docker"
+fi
+
+compose() { docker compose --env-file .env -f compose.yml "$@"; }
+env_get() { sed -n "s/^$1=//p" .env | tail -1; }
+log() { echo "$(date '+%F %T') $*" >> update.log; }
+# "service image-id" for every running container, to see what an update changed.
+running() { compose ps -q | xargs -r docker inspect -f '{{index .Config.Labels "com.docker.compose.service"}} {{.Image}}' | sort; }
+
+login() {
+  local user token
+  user=$(env_get GHCR_USER); token=$(env_get GHCR_TOKEN)
+  # No token: the images are public, or a login is already in place.
+  [ -n "$token" ] || return 0
+  echo "$token" | docker login ghcr.io -u "${user:-hakim}" --password-stdin >/dev/null
+}
+
+# Old images of ours only, found by the source label every Hakim image carries.
+prune() {
+  local org; org=$(env_get HAKIM_ORG)
+  for repo in hakim-api hakim-web; do
+    docker image prune -f --filter "label=org.opencontainers.image.source=https://github.com/$org/$repo" >/dev/null
+  done
+}
+
+case "${1:-}" in
+  up)
+    login
+    compose pull -q
+    compose up -d --remove-orphans
+    compose ps
+    ;;
+  status)
+    compose ps
+    echo
+    docker stats --no-stream --format 'table {{.Name}}\t{{.CPUPerc}}\t{{.MemUsage}}' \
+      $(compose ps -q) 2>/dev/null || true
+    ;;
+  logs)
+    shift
+    compose logs -f --tail 200 "$@"
+    ;;
+  update)
+    # Quiet unless something changed: cron mails whatever is printed.
+    login
+    before=$(running)
+    # One image that cannot be pulled (a dev build that failed, say) must not
+    # hold production back, so each pull stands alone.
+    compose pull -q --ignore-pull-failures 2>/dev/null || true
+    compose up -d --remove-orphans >/dev/null 2>&1
+    after=$(running)
+    changed=$(comm -13 <(echo "$before") <(echo "$after") | cut -d' ' -f1 | tr '\n' ' ')
+    if [ -n "$changed" ]; then
+      log "updated: $changed"
+      prune
+    fi
+    ;;
+  rollback)
+    tag="${2:?usage: ./hakim rollback <tag>, e.g. v0.3.1 (or main)}"
+    login
+    # Pull first: a tag that does not exist must leave production as it is.
+    HAKIM_TAG="$tag" compose pull -q web api || { echo "Could not pull $tag; nothing changed." >&2; exit 1; }
+    sed -i "s/^HAKIM_TAG=.*/HAKIM_TAG=$tag/" .env
+    compose up -d web api
+    log "production pinned to $tag"
+    ;;
+  backup)
+    mkdir -p backups
+    for db in clinical clinical_dev hakim_web; do
+      compose exec -T db pg_dump -U hakim -Fc "$db" > "backups/$db-$(date +%F).dump"
+    done
+    find backups -name '*.dump' -mtime +7 -delete
+    ;;
+  restore)
+    db="${2:?usage: ./hakim restore <clinical|clinical_dev|hakim_web> <file.dump>}"
+    file="${3:?usage: ./hakim restore <db> <file.dump>}"
+    case "$db" in clinical|clinical_dev|hakim_web) ;; *) echo "unknown database: $db" >&2; exit 1 ;; esac
+    compose exec -T db pg_restore -U hakim -d "$db" --clean --if-exists --no-owner --no-acl < "$file" || true
+    compose restart web api $(compose config --services | grep -x api-dev || true)
+    echo "Restored $db from $file"
+    ;;
+  down)
+    compose down
+    ;;
+  *)
+    sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'
+    exit 1
+    ;;
+esac
