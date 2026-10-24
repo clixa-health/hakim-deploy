@@ -1,0 +1,23 @@
+# The four public hostnames and the container behind each. Caddy fetches and
+# renews the HTTPS certificates itself once DNS points at this server.
+
+{$WEB_HOST} {
+	reverse_proxy web:3000
+}
+
+{$API_HOST} {
+	# Answers stream token by token; pass them on as they arrive.
+	reverse_proxy api:8000 {
+		flush_interval -1
+	}
+}
+
+{$DEV_WEB_HOST} {
+	reverse_proxy web-dev:3000
+}
+
+{$DEV_API_HOST} {
+	reverse_proxy api-dev:8000 {
+		flush_interval -1
+	}
+}

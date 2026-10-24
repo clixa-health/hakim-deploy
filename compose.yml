@@ -4,7 +4,11 @@
 #
 # Built to share a server with other people's services:
 #   - its own project and network; nothing joins anyone else's
-#   - no published ports: traffic arrives through the tunnel, which dials out
+#   - the only published ports are the way in, chosen by install.sh:
+#       caddy  80/443, when nothing else on the server uses them (HTTPS
+#              certificates are automatic)
+#       proxy  loopback-only ports for the server's own web server to forward
+#              to (compose.proxy.yml), when 80/443 are already taken
 #   - a memory and CPU cap on every container (about 4 GB and 4 CPUs in all,
 #     ~1.7 GB in real use)
 #   - logs rotated at 30 MB per container
@@ -25,6 +29,7 @@ x-web: &web
   <<: *defaults
   depends_on:
     db: { condition: service_healthy }
+    seed: { condition: service_completed_successfully }
   mem_limit: 512m
   cpus: 1
 
@@ -35,6 +40,7 @@ x-api: &api
   cpus: 1
   depends_on:
     db: { condition: service_healthy }
+    seed: { condition: service_completed_successfully }
     embedder: { condition: service_started }
 
 x-api-env: &api-env
@@ -66,6 +72,18 @@ services:
       retries: 20
     mem_limit: 768m
     cpus: 1
+
+  # Once, on an empty database: the guideline index, the console's settings
+  # and the demo accounts, so a fresh server works on its first start. A
+  # database that already has tables is never touched.
+  seed:
+    image: ghcr.io/${HAKIM_ORG}/hakim-seed:latest
+    restart: "no"
+    networks: [hakim]
+    environment:
+      DB_PASSWORD: ${DB_PASSWORD}
+    depends_on:
+      db: { condition: service_healthy }
 
   embedder:
     <<: *defaults
@@ -133,18 +151,34 @@ services:
     mem_limit: 768m
 
   # ----------------------------------------------------------- the way in
-  # Cloudflare Tunnel: an outbound connection, so no port is opened on this
-  # server and nobody's web server is touched. The hostnames and the
-  # container each one reaches (web:3000, api:8000, web-dev:3000,
-# api-dev:8000) are set
-  # on the tunnel in the Cloudflare dashboard.
 
+  # HTTPS for the four hostnames, certificates included, when the server's
+  # ports 80 and 443 are free.
+  caddy:
+    <<: *defaults
+    profiles: [caddy]
+    image: caddy:2.10.2
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      WEB_HOST: ${WEB_HOST}
+      API_HOST: ${API_HOST}
+      DEV_WEB_HOST: ${DEV_WEB_HOST}
+      DEV_API_HOST: ${DEV_API_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy:/data
+    mem_limit: 128m
+    cpus: 0.5
+
+  # Cloudflare Tunnel, for a domain whose DNS is on Cloudflare: no port opened
+  # at all. Hostnames are set on the tunnel in the Cloudflare dashboard.
   tunnel:
     <<: *defaults
+    profiles: [tunnel]
     image: cloudflare/cloudflared:2025.9.1
     command: tunnel --no-autoupdate run
     environment:
-      TUNNEL_TOKEN: ${TUNNEL_TOKEN:?}
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     mem_limit: 128m
     cpus: 0.5
 
@@ -155,3 +189,5 @@ networks:
 volumes:
   db:
     name: hakim_db
+  caddy:
+    name: hakim_caddy

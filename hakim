@@ -21,7 +21,12 @@ if [ -z "${DOCKER_CONFIG:-}" ] && DOCKER_CONFIG="$PWD/.docker" docker compose ve
   export DOCKER_CONFIG="$PWD/.docker"
 fi
 
-compose() { docker compose --env-file .env -f compose.yml "$@"; }
+compose() {
+  local files=(-f compose.yml)
+  # Loopback ports for the server's own web server, when it holds 80/443.
+  [ "$(env_get HAKIM_EDGE)" = proxy ] && files+=(-f compose.proxy.yml)
+  docker compose --env-file .env "${files[@]}" "$@"
+}
 env_get() { sed -n "s/^$1=//p" .env | tail -1; }
 log() { echo "$(date '+%F %T') $*" >> update.log; }
 # "service image-id" for every running container, to see what an update changed.
@@ -30,7 +35,7 @@ running() { compose ps -q | xargs -r docker inspect -f '{{index .Config.Labels "
 login() {
   local user token
   user=$(env_get GHCR_USER); token=$(env_get GHCR_TOKEN)
-  # No token: the images are public, or a login is already in place.
+  # No token: a login is already in place.
   [ -n "$token" ] || return 0
   echo "$token" | docker login ghcr.io -u "${user:-hakim}" --password-stdin >/dev/null
 }

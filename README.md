@@ -5,8 +5,10 @@ It is built to stay out of their way:
 
 - One Docker Compose project, named `hakim`, in `/opt/hakim`.
 - Its own network. No container joins any other network.
-- **No ports are opened.** Traffic comes in through a Cloudflare Tunnel,
-  which connects outward. Your web server and firewall are not touched.
+- **It never touches your web server or firewall.** If ports 80 and 443 are
+  free, Hakim serves HTTPS on them itself (certificates are automatic). If
+  your web server already uses them, Hakim listens on four loopback-only
+  ports instead, and the installer prints what to add to your web server.
 - Every container has a memory and CPU limit. The total is about 4 GB and
   4 CPUs. Real use is about 1.7 GB.
 - Logs rotate at 30 MB per container.
@@ -18,10 +20,23 @@ must work). The installer does not install Docker.
 
 If Docker is not on this server yet, note one thing before you install it.
 Docker adds its own iptables rules, and any port a container publishes is
-reachable even when UFW blocks it. Hakim publishes no ports, but other
-containers you add later might.
+reachable even when UFW blocks it. Hakim publishes only 80 and 443 (when
+they are free) or loopback ports, but other containers you add later might.
 
 Hakim needs about 2 GB of free memory and 6 GB of disk.
+
+## DNS
+
+Four names must point at this server's public IP (A records, in whoever
+manages the domain's DNS; for clixahealthcare.com that is cPanel's Zone
+Editor):
+
+| Name | What it is |
+|---|---|
+| `hakimclick.clixahealthcare.com` | the website (switch it last: it points at the old site today) |
+| `api.hakimclick.clixahealthcare.com` | its clinical service |
+| `dev.hakimclick.clixahealthcare.com` | the demo copy |
+| `api-dev.hakimclick.clixahealthcare.com` | the demo copy's clinical service |
 
 ## Install
 
@@ -29,9 +44,13 @@ Hakim needs about 2 GB of free memory and 6 GB of disk.
 curl -fsSL https://raw.githubusercontent.com/clixa-health/hakim-deploy/main/install.sh | sudo bash
 ```
 
-The installer asks for three values. Hakim sends them to you privately.
+The installer asks for two values (a GitHub user and token, so the server
+can download Hakim's private images). Hakim sends them to you privately.
 Paste each one when it asks. If you skip one, add it to `/opt/hakim/.env`
 later, then run `sudo /opt/hakim/hakim up`.
+
+On its first start Hakim fills its empty databases (the guideline index,
+settings and demo accounts) by itself. That takes about a minute.
 
 The installer changes only these things:
 
@@ -39,7 +58,8 @@ The installer changes only these things:
 |---|---|
 | The Hakim files, settings and backups | `/opt/hakim` |
 | Two scheduled jobs: update check every 5 minutes, backup at 02:30 | `/etc/cron.d/hakim` |
-| One Docker project, one network, one volume | all named `hakim` |
+| One Docker project, its network and volumes | all named `hakim` |
+| Ports 80 and 443, only if nothing else uses them | Caddy, for HTTPS |
 
 You can run it again at any time. It keeps `.env` and the data, and it
 refreshes the scripts.
@@ -71,7 +91,7 @@ somewhere off this server if you can.
 
 ```
 sudo /opt/hakim/hakim down
-sudo docker volume rm hakim_db       # deletes the data
+sudo docker volume rm hakim_db hakim_caddy   # deletes the data
 sudo rm -rf /opt/hakim /etc/cron.d/hakim
 ```
 
@@ -84,4 +104,5 @@ sudo rm -rf /opt/hakim /etc/cron.d/hakim
 | `web-dev`, `api-dev` | a test copy of both, used for demos, with its own data (turn it off with `COMPOSE_PROFILES=` in `.env`) |
 | `db` | PostgreSQL 18 with pgvector: four databases |
 | `embedder` | the small model that indexes questions for guideline search |
-| `tunnel` | the Cloudflare connection that brings traffic in |
+| `caddy` | HTTPS for the four names (only when ports 80/443 were free) |
+| `seed` | runs once on the first start to fill the databases, then stops |

@@ -2,3 +2,4 @@
 .docker/
 backups/
 *.log
+*.dump
