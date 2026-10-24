@@ -38,7 +38,7 @@ cd "$DIR"
 if [ ! -f .env ]; then
   say "Creating .env with fresh secrets"
   cp .env.example .env
-  for key in DB_PASSWORD AUTH_SECRET JWT_SECRET REGISTRY_SECRET; do
+  for key in DB_PASSWORD AUTH_SECRET JWT_SECRET REGISTRY_SECRET DEV_AUTH_SECRET DEV_JWT_SECRET DEV_REGISTRY_SECRET; do
     sed -i "s|^$key=$|$key=$(openssl rand -hex 32)|" .env
   done
 fi
@@ -60,8 +60,6 @@ say "The values Hakim sent you (press Enter to skip one and fill it in .env late
 ask GHCR_USER "GitHub user for the images"
 ask GHCR_TOKEN "GitHub token for the images"
 ask TUNNEL_TOKEN "Cloudflare tunnel token"
-ask DEV_JWT_SECRET "Dev JWT secret"
-ask DEV_REGISTRY_SECRET "Dev registry secret"
 
 cat > /etc/cron.d/hakim <<'CRON'
 # Hakim: take new releases within 5 minutes, back up every night.

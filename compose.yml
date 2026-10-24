@@ -1,11 +1,12 @@
-# Hakim on one server: production (web + API), the dev API the demos use, one
-# Postgres, the query embedder, and the tunnel that brings traffic in.
+# Hakim on one server: production (web + API), the dev copy the demos run on
+# (web + API, from the dev branch), one Postgres, the query embedder, and the
+# tunnel that brings traffic in.
 #
 # Built to share a server with other people's services:
 #   - its own project and network; nothing joins anyone else's
 #   - no published ports: traffic arrives through the tunnel, which dials out
-#   - a memory and CPU cap on every container (about 3.5 GB and 4 CPUs in all,
-#     ~1.5 GB in real use)
+#   - a memory and CPU cap on every container (about 4 GB and 4 CPUs in all,
+#     ~1.7 GB in real use)
 #   - logs rotated at 30 MB per container
 #
 # Every value comes from .env (see .env.example). Run it through ./hakim.
@@ -18,6 +19,14 @@ x-defaults: &defaults
   logging:
     driver: json-file
     options: { max-size: 10m, max-file: "3" }
+
+# What both web apps share. Each adds its own database, secrets and host.
+x-web: &web
+  <<: *defaults
+  depends_on:
+    db: { condition: service_healthy }
+  mem_limit: 512m
+  cpus: 1
 
 # What both APIs share. Each adds its own database, secrets and origins.
 x-api: &api
@@ -67,7 +76,7 @@ services:
   # ------------------------------------------------------------ production
 
   web:
-    <<: *defaults
+    <<: *web
     image: ghcr.io/${HAKIM_ORG}/hakim-web:${HAKIM_TAG:-main}
     environment:
       DATABASE_URL: postgresql://hakim:${DB_PASSWORD}@db:5432/hakim_web
@@ -76,10 +85,6 @@ services:
       AUTH_TRUST_HOST: "true"
       HAKIM_JWT_SECRET: ${JWT_SECRET:?}
       REGISTRY_SECRET: ${REGISTRY_SECRET:?}
-    depends_on:
-      db: { condition: service_healthy }
-    mem_limit: 512m
-    cpus: 1
 
   api:
     <<: *api
@@ -95,9 +100,22 @@ services:
       PATIENT_SHARE_BASE: https://${WEB_HOST}
       ENABLE_SEED_TOOLS: "false"
 
-  # --------------------------------------------------- dev (the demo API)
-  # Serves the dev web app on Vercel, with its own database. Leave "dev" out
-  # of COMPOSE_PROFILES in .env and it does not run.
+  # ------------------------------------------------------- dev (the demos)
+  # The dev branch, with its own databases and secrets, so a demo never
+  # touches a real account. Leave "dev" out of COMPOSE_PROFILES in .env and
+  # neither runs.
+
+  web-dev:
+    <<: *web
+    profiles: [dev]
+    image: ghcr.io/${HAKIM_ORG}/hakim-web:dev
+    environment:
+      DATABASE_URL: postgresql://hakim:${DB_PASSWORD}@db:5432/hakim_web_dev
+      AUTH_SECRET: ${DEV_AUTH_SECRET:?}
+      AUTH_URL: https://${DEV_WEB_HOST}
+      AUTH_TRUST_HOST: "true"
+      HAKIM_JWT_SECRET: ${DEV_JWT_SECRET:?}
+      REGISTRY_SECRET: ${DEV_REGISTRY_SECRET:?}
 
   api-dev:
     <<: *api
@@ -106,20 +124,19 @@ services:
     environment:
       <<: *api-env
       DATABASE_URL: postgresql://hakim:${DB_PASSWORD}@db:5432/clinical_dev
-      AUTH_JWT_SECRET: ${DEV_JWT_SECRET:-}
-      REGISTRY_URL: https://${DEV_WEB_HOST}/api/registry
-      REGISTRY_SECRET: ${DEV_REGISTRY_SECRET:-}
+      AUTH_JWT_SECRET: ${DEV_JWT_SECRET:?}
+      REGISTRY_URL: http://web-dev:3000/api/registry
+      REGISTRY_SECRET: ${DEV_REGISTRY_SECRET:?}
       CORS_ORIGINS: https://${DEV_WEB_HOST}
       PATIENT_SHARE_BASE: https://${DEV_WEB_HOST}
       ENABLE_SEED_TOOLS: "true"
-      # Vercel's preview deployments as well as the extension.
-      CORS_ORIGIN_REGEX: '^(chrome-extension://[a-p]{32}|https://[a-z0-9-]+\.vercel\.app)$'
     mem_limit: 768m
 
   # ----------------------------------------------------------- the way in
   # Cloudflare Tunnel: an outbound connection, so no port is opened on this
   # server and nobody's web server is touched. The hostnames and the
-  # container each one reaches (web:3000, api:8000, api-dev:8000) are set
+  # container each one reaches (web:3000, api:8000, web-dev:3000,
+# api-dev:8000) are set
   # on the tunnel in the Cloudflare dashboard.
 
   tunnel:

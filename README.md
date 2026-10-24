@@ -7,8 +7,8 @@ It is built to stay out of their way:
 - Its own network. No container joins any other network.
 - **No ports are opened.** Traffic comes in through a Cloudflare Tunnel,
   which connects outward. Your web server and firewall are not touched.
-- Every container has a memory and CPU limit. The total is about 3.5 GB and
-  4 CPUs. Real use is about 1.5 GB.
+- Every container has a memory and CPU limit. The total is about 4 GB and
+  4 CPUs. Real use is about 1.7 GB.
 - Logs rotate at 30 MB per container.
 
 ## Before you start
@@ -29,7 +29,7 @@ Hakim needs about 2 GB of free memory and 6 GB of disk.
 curl -fsSL https://raw.githubusercontent.com/clixa-health/hakim-deploy/main/install.sh | sudo bash
 ```
 
-The installer asks for five values. Hakim sends them to you privately.
+The installer asks for three values. Hakim sends them to you privately.
 Paste each one when it asks. If you skip one, add it to `/opt/hakim/.env`
 later, then run `sudo /opt/hakim/hakim up`.
 
@@ -81,7 +81,7 @@ sudo rm -rf /opt/hakim /etc/cron.d/hakim
 |---|---|
 | `web` | the Hakim Click website and admin console |
 | `api` | the clinical service behind it |
-| `api-dev` | a test copy of the clinical service, used for demos (turn it off with `COMPOSE_PROFILES=` in `.env`) |
-| `db` | PostgreSQL 18 with pgvector: three databases |
+| `web-dev`, `api-dev` | a test copy of both, used for demos, with its own data (turn it off with `COMPOSE_PROFILES=` in `.env`) |
+| `db` | PostgreSQL 18 with pgvector: four databases |
 | `embedder` | the small model that indexes questions for guideline search |
 | `tunnel` | the Cloudflare connection that brings traffic in |

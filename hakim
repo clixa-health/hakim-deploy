@@ -3,11 +3,11 @@
 #
 #   ./hakim up                start or update everything
 #   ./hakim status            what is running, healthy, and how much it uses
-#   ./hakim logs [service]    follow the logs (web, api, api-dev, db, embedder, tunnel)
+#   ./hakim logs [service]    follow the logs (web, api, web-dev, api-dev, db, embedder, tunnel)
 #   ./hakim update            pull new images and restart what changed (cron runs this)
 #   ./hakim rollback <tag>    pin production to a release, e.g. v0.3.1 ("main" to unpin)
 #   ./hakim backup            dump every database to ./backups (cron runs this nightly)
-#   ./hakim restore <db> <f>  load a dump into clinical, clinical_dev or hakim_web
+#   ./hakim restore <db> <f>  load a dump into clinical, clinical_dev, hakim_web or hakim_web_dev
 #   ./hakim down              stop Hakim; data is kept
 #
 # It only ever acts on the "hakim" Compose project, so nothing else on this
@@ -86,17 +86,17 @@ case "${1:-}" in
     ;;
   backup)
     mkdir -p backups
-    for db in clinical clinical_dev hakim_web; do
+    for db in clinical clinical_dev hakim_web hakim_web_dev; do
       compose exec -T db pg_dump -U hakim -Fc "$db" > "backups/$db-$(date +%F).dump"
     done
     find backups -name '*.dump' -mtime +7 -delete
     ;;
   restore)
-    db="${2:?usage: ./hakim restore <clinical|clinical_dev|hakim_web> <file.dump>}"
+    db="${2:?usage: ./hakim restore <clinical|clinical_dev|hakim_web|hakim_web_dev> <file.dump>}"
     file="${3:?usage: ./hakim restore <db> <file.dump>}"
-    case "$db" in clinical|clinical_dev|hakim_web) ;; *) echo "unknown database: $db" >&2; exit 1 ;; esac
+    case "$db" in clinical|clinical_dev|hakim_web|hakim_web_dev) ;; *) echo "unknown database: $db" >&2; exit 1 ;; esac
     compose exec -T db pg_restore -U hakim -d "$db" --clean --if-exists --no-owner --no-acl < "$file" || true
-    compose restart web api $(compose config --services | grep -x api-dev || true)
+    compose restart web api $(compose config --services | grep -xE 'web-dev|api-dev' || true)
     echo "Restored $db from $file"
     ;;
   down)
