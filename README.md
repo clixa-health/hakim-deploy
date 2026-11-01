@@ -52,6 +52,17 @@ later, then run `sudo /opt/hakim/hakim up`.
 On its first start Hakim fills its empty databases (the guideline index,
 settings and demo accounts) by itself. That takes about a minute.
 
+The demo accounts work only on the dev copy. On production they are
+suspended, so production needs its first administrator:
+
+1. That person signs up on the site with their own password.
+2. You run `sudo /opt/hakim/hakim make-admin their@email.com`.
+3. They sign in again and see the admin console.
+
+From the console they add test accounts for testers and set their passwords.
+Production starts with one test account, `tester@clixahealthcare.com`, which
+has no password until an administrator makes one.
+
 The installer changes only these things:
 
 | What | Where |

@@ -18,7 +18,9 @@ fill() {
   tables=$(psql -d "$db" -tAc "select count(*) from information_schema.tables where table_schema = 'public'")
   [ "$tables" != 0 ] || { echo "$db: restore failed" >&2; exit 1; }
   echo "$db: $tables tables"
+  filled="$filled $db"
 }
+filled=""
 
 fill clinical     /seed/clinical.dump
 fill clinical_dev /seed/clinical.dump
@@ -30,3 +32,16 @@ fill hakim_web_dev /seed/web.dump
 # with them, so they are suspended there. Run on every start, so one that was
 # switched back on by mistake goes off again.
 psql -d hakim_web -qc "update \"User\" set \"isActive\" = false where email like '%@hakim.test' and \"isActive\""
+
+# Test accounts arrive with whatever passwords they had where the dump was
+# taken. On a fresh production database those are cleared ("!" matches no
+# password), so production's administrator sets new ones in the console. Only
+# on the first fill: after that the passwords are production's own.
+case "$filled" in *" hakim_web"|*" hakim_web "*)
+  psql -d hakim_web -qc "do \$\$ begin
+    if exists (select 1 from information_schema.columns where table_name = 'User' and column_name = 'testAccount') then
+      update \"User\" set \"passwordHash\" = '!' where \"testAccount\";
+    end if;
+  end \$\$"
+  ;;
+esac
