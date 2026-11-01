@@ -134,6 +134,9 @@ services:
       AUTH_TRUST_HOST: "true"
       HAKIM_JWT_SECRET: ${DEV_JWT_SECRET:?}
       REGISTRY_SECRET: ${DEV_REGISTRY_SECRET:?}
+      # One-click demo accounts on the sign-in page. Dev only: production
+      # leaves this unset, so its sign-in page has none.
+      SHOW_DEMO_ACCOUNTS: "true"
 
   api-dev:
     <<: *api

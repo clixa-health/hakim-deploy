@@ -8,6 +8,7 @@
 #   ./hakim rollback <tag>    pin production to a release, e.g. v0.3.1 ("main" to unpin)
 #   ./hakim backup            dump every database to ./backups (cron runs this nightly)
 #   ./hakim restore <db> <f>  load a dump into clinical, clinical_dev, hakim_web or hakim_web_dev
+#   ./hakim make-admin <email> give an account that signed up on the site the admin console
 #   ./hakim down              stop Hakim; data is kept
 #
 # It only ever acts on the "hakim" Compose project, so nothing else on this
@@ -104,11 +105,24 @@ case "${1:-}" in
     compose restart web api $(compose config --services | grep -xE 'web-dev|api-dev' || true)
     echo "Restored $db from $file"
     ;;
+  make-admin)
+    # Production starts with its demo accounts suspended, so its first admin
+    # is a real person: they sign up on the site with their own password and
+    # this promotes them. No password ever passes through the server's shell.
+    email="${2:?usage: ./hakim make-admin <email>}"
+    email=$(echo "$email" | tr '[:upper:]' '[:lower:]')
+    case "$email" in *\'*|*\\*) echo "not an email address: $email" >&2; exit 1 ;; esac
+    n=$(compose exec -T db psql -U hakim -d hakim_web -qtAc \
+      "update \"User\" set role = 'admin', \"isActive\" = true where email = '$email' returning 1" | grep -cx 1 || true)
+    [ "$n" = 1 ] || { echo "No account with that email. Sign up on the site first." >&2; exit 1; }
+    log "admin: $email"
+    echo "$email is an admin. They see the console after signing in again."
+    ;;
   down)
     compose down
     ;;
   *)
-    sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'
     exit 1
     ;;
 esac

@@ -24,3 +24,9 @@ fill clinical     /seed/clinical.dump
 fill clinical_dev /seed/clinical.dump
 fill hakim_web     /seed/web.dump
 fill hakim_web_dev /seed/web.dump
+
+# The dump carries the demo accounts (@hakim.test, one shared password that is
+# written in the docs). Dev keeps them; production must not let anyone sign in
+# with them, so they are suspended there. Run on every start, so one that was
+# switched back on by mistake goes off again.
+psql -d hakim_web -qc "update \"User\" set \"isActive\" = false where email like '%@hakim.test' and \"isActive\""
