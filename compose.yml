@@ -146,6 +146,9 @@ services:
       <<: *api-env
       DATABASE_URL: postgresql://hakim:${DB_PASSWORD}@db:5432/clinical_dev
       AUTH_JWT_SECRET: ${DEV_JWT_SECRET:?}
+      # Dev has its own Gemini projects (hakimclick-N-dev, in the dev console),
+      # so demos never spend production quota.
+      GEMINI_API_KEYS: ${DEV_GEMINI_API_KEYS:-}
       REGISTRY_URL: http://web-dev:3000/api/registry
       REGISTRY_SECRET: ${DEV_REGISTRY_SECRET:?}
       CORS_ORIGINS: https://${DEV_WEB_HOST}
