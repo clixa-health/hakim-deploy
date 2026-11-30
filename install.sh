@@ -93,6 +93,7 @@ Forward these hostnames from your web server (with HTTPS) to:
   $(env_get DEV_WEB_HOST)  ->  http://127.0.0.1:18081
   $(env_get DEV_API_HOST)  ->  http://127.0.0.1:18001
 For nginx, one block per hostname, for example:
+  client_max_body_size 25m;   # audio uploads; nginx's default of 1 MB stops anything over ~30 s
   location / { proxy_pass http://127.0.0.1:18080; proxy_set_header Host \$host;
                proxy_set_header X-Forwarded-Proto \$scheme; proxy_buffering off; }
 PROXY
